@@ -1,33 +1,40 @@
 # Campus Events Management System (CEMS)
 
-Course Project 1: a server-rendered ASP.NET Core MVC application.
-
-**Lesson 1 checkpoint:** `/Events` connects conventional routing, a controller-supplied string, Razor rendering, shared navigation, and project-owned CSS.
+Course Project 1: a server-rendered ASP.NET Core MVC application with a SQL Server-backed public event catalog.
 
 ## Prerequisites
 
 - .NET 10 SDK
+- SQL Server LocalDB on Windows, or an instructor-approved SQL Server Development instance
 
-## Run from the solution folder
+## Configure the Development database
+
+The Development connection is read from User Secrets. From the solution folder, initialize and set it for your SQL Server instance:
 
 ```cmd
+dotnet user-secrets init --project src\CampusEvents
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=(localdb)\MSSQLLocalDB;Database=CampusEventsDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True" --project src\CampusEvents
+```
+
+For another SQL Server instance, use the connection details supplied by your instructor. Keep connection strings and credentials out of committed configuration files.
+
+## Build, migrate, and run
+
+```cmd
+dotnet tool restore
 dotnet build
+dotnet ef database update --project src\CampusEvents --startup-project src\CampusEvents
+dotnet run --project src\CampusEvents
+```
+
+The Development startup initializer inserts its sample organizer, categories, and events without replacing existing records. Browse `/Events` for Published upcoming events and open an event to view its Details page.
+
+## Tests
+
+Tests create isolated, uniquely named SQL Server databases from the project's migrations. They use LocalDB by default. If your instructor provides a dedicated test SQL Server, set `CEMS_TEST_SQLSERVER` to its connection string targeting `master`; do not point it at your Development database.
+
+```cmd
 dotnet test
-dotnet run --project src/CampusEvents
 ```
 
-The application currently serves Home (`/`), Events (`/Events`), and Privacy (`/Home/Privacy`). The Events page displays a temporary preview; it is not database-backed yet.
-
-To use the HTTPS launch profile, trust the local development certificate once:
-
-```cmd
-dotnet dev-certs https --trust
-```
-
-Then run:
-
-```cmd
-dotnet run --project src/CampusEvents --launch-profile https
-```
-
-See [docs/traceability.md](docs/traceability.md) for implementation status and verification evidence.
+See [docs/traceability.md](docs/traceability.md) for requirement coverage and verification status.
