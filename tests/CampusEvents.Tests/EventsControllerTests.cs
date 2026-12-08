@@ -1,6 +1,7 @@
 using CampusEvents.Controllers;
 using CampusEvents.Data;
 using CampusEvents.Models;
+using CampusEvents.ViewModels;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -75,9 +76,16 @@ public class EventsControllerTests
 		}
 
 		await using var verify = database.CreateContext();
-		var controller = new EventsController(NullLogger<EventsController>.Instance, verify, clock);
-		var view = Assert.IsType<ViewResult>(await controller.Index());
-		var events = Assert.IsType<List<Event>>(view.Model);
+		var controller = new EventsController(NullLogger<EventsController>.Instance, verify, clock)
+		{
+			ControllerContext = new ControllerContext
+			{
+				HttpContext = new DefaultHttpContext()
+			}
+		};
+		var view = Assert.IsType<ViewResult>(await controller.Index(null, null, null, null));
+		var model = Assert.IsType<EventSearchViewModel>(view.Model);
+		var events = model.Events;
 
 		var expectedTiedOrder = new[]
 		{
@@ -95,6 +103,8 @@ public class EventsControllerTests
 		Assert.Equal(expectedTiedOrder.Select(item => item.Id), events.Skip(1).Take(2).Select(item => item.Id));
 		Assert.All(events, item => Assert.Equal(EventStatus.Published, item.Status));
 		Assert.All(events, item => Assert.Equal("Academic", item.Category.Name));
+		Assert.Equal(4, model.TotalCount);
+		Assert.Equal(10, model.PageSize);
 	}
 
 	[Fact]
