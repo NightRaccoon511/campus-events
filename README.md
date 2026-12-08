@@ -31,7 +31,7 @@ The Development startup initializer inserts its sample organizer, categories, an
 
 ## Tests
 
-Tests create isolated, uniquely named SQL Server databases from the project's migrations. They use LocalDB by default. If your instructor provides a dedicated test SQL Server, set `CEMS_TEST_SQLSERVER` to its connection string targeting `master`; do not point it at your Development database.
+Tests create isolated, uniquely named SQL Server databases from the project's migrations. If `CEMS_TEST_SQLSERVER` is set, it must target `master`. Otherwise, the test fixture reads the SQL Server and authentication settings from the application's Development connection in User Secrets, changes only the catalog to `master`, and uses that server for its isolated test databases. If no Development connection is configured, the fixture falls back to `(localdb)\MSSQLLocalDB`. Never point the test connection at a shared or production database.
 
 ```cmd
 dotnet test

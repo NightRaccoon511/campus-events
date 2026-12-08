@@ -1,6 +1,7 @@
 using CampusEvents.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace CampusEvents.Tests;
 
@@ -33,7 +34,8 @@ public sealed class IsolatedSqlServerDatabase : IAsyncDisposable
 
 	public static async Task<IsolatedSqlServerDatabase> CreateAsync()
 	{
-		string raw = Environment.GetEnvironmentVariable("CEMS_TEST_SQLSERVER") ?? DefaultMasterConnection;
+		string raw = Environment.GetEnvironmentVariable("CEMS_TEST_SQLSERVER")
+			?? GetApplicationMasterConnection();
 		var master = new SqlConnectionStringBuilder(raw);
 		if (!string.Equals(master.InitialCatalog, "master", StringComparison.OrdinalIgnoreCase) ||
 			!string.IsNullOrEmpty(master.AttachDBFilename))
@@ -62,6 +64,27 @@ public sealed class IsolatedSqlServerDatabase : IAsyncDisposable
 			await database.DisposeAsync();
 			throw;
 		}
+	}
+
+	private static string GetApplicationMasterConnection()
+	{
+		var configuration = new ConfigurationBuilder()
+			.AddUserSecrets<Program>(optional: true)
+			.Build();
+
+		var applicationConnection = configuration.GetConnectionString("DefaultConnection");
+		if (string.IsNullOrWhiteSpace(applicationConnection))
+		{
+			return DefaultMasterConnection;
+		}
+
+		var master = new SqlConnectionStringBuilder(applicationConnection)
+		{
+			InitialCatalog = "master",
+			AttachDBFilename = string.Empty
+		};
+
+		return master.ConnectionString;
 	}
 
 	public async ValueTask DisposeAsync()
