@@ -10,6 +10,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 	{
 	}
 
+	public const string CategoryNameCollation = "Latin1_General_100_CI_AS";
+
 	public DbSet<Category> Categories => Set<Category>();
 
 	public DbSet<Event> Events => Set<Event>();
@@ -31,7 +33,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 			entity.Property(category => category.Name)
 				.IsRequired()
 				.HasMaxLength(100)
-				.UseCollation("Latin1_General_100_CI_AS");
+				.UseCollation(CategoryNameCollation);
 
 			entity.HasIndex(category => category.Name)
 				.IsUnique();
