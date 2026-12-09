@@ -222,9 +222,17 @@ textarea:focus-visible {
 	color: #ffffff;
 }
 
+.button-primary:hover {
+	background: #123d84;
+}
+
 .button-secondary {
 	background: #ffffff;
 	color: #174ea6;
+}
+
+.button-secondary:hover {
+	background: #f6f8fa;
 }
 
 .validation-summary,
