@@ -27,7 +27,7 @@ public class Lesson03CatalogTests
 			HttpContext = new DefaultHttpContext()
 		};
 		action.HttpContext.Request.QueryString = new QueryString(query);
-		var controller = new EventsController(NullLogger<EventsController>.Instance, db, clock)
+		var controller = new EventsController(NullLogger<EventsController>.Instance, db, clock, null!)
 		{
 			ControllerContext = action,
 			Url = new TestUrlHelper(action)
