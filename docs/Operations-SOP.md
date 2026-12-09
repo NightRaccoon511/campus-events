@@ -29,7 +29,7 @@ A repeatable procedure for promoting an approved CEMS release. Host-specific com
 | Field | Value |
 | --- | --- |
 | Source commit | `lesson-09` working tree before the Lesson 9 commit (local package, 2026-12-09) |
-| CI workflow run | Pending |
+| CI workflow run | `CEMS CI / build-test-package`, pull request #1, commit `928c734`, passed 2026-12-09 (about 8 minutes) |
 | Release ZIP SHA-256 | Local `artifacts/CampusEvents-release.zip`: `DF048EB25F2A239624B348557200019676EEF3EE75B22DE8280E493C11A38263` |
 | Test result for that commit | 95/95 passed (`dotnet test -c Release`, 2026-12-09) |
 | Target host and URL | Pending (Lesson 10) |

@@ -28,6 +28,7 @@ The Lesson 9 guide uses the names `Cems`, `Cems.slnx`, `src/Cems` and the `net11
 | 2026-12-09 | Same | `dotnet test -c Release` with `CEMS_TEST_SQLSERVER` targeting `master` | 95 total, 95 passed, 0 failed, 0 skipped (87 inherited + 8 new Lesson 9 cases) | Same |
 | 2026-12-09 | Same | `dotnet publish src\CampusEvents\CampusEvents.csproj -c Release`, `Compress-Archive`, `Get-FileHash -Algorithm SHA256` | Publish succeeded (net10.0); `CampusEvents-release.zip` SHA-256 `DF048EB25F2A239624B348557200019676EEF3EE75B22DE8280E493C11A38263` | Same |
 | 2026-12-09 | Same | `dotnet list package --vulnerable --include-transitive` | No vulnerable packages reported for `CampusEvents` or `CampusEvents.Tests` (direct and transitive) | Same |
+| 2026-12-09 | GitHub Actions `windows-2022` runner, .NET 10 SDK, SQL Server LocalDB | `CEMS CI / build-test-package` on pull request #1 (`lesson-09` → `main`) | All checks passed in about 8 minutes: restore, Release build, SQL Server tests, vulnerable-package listing, publish, ZIP and SHA-256 | `928c734` |
 | 2026-12-09 | Development run, `CampusEventsDb` | Browsed `/Events`; read terminal output | HTTP logging entry: Method GET, Path `/Events`, StatusCode 200, Duration ≈ 9 ms; EF command log showed the filtered `COUNT(*)` and an `OFFSET … FETCH NEXT` page query with parameter values shown as `?` | Same |
 
 New Lesson 9 automated cases (all in `OrganizerEventHttpTests.cs`):
@@ -67,5 +68,5 @@ Interleaving scope: only the "competing Edit holds the lock first" order was for
 | `NFR-REL-002`, `NFR-REL-003` | Validation before mutation; transactional capacity | Lessons 5–7 rejected-write tests; Lesson 9 lock tests | VERIFIED FOR LESSON SLICE | |
 | `NFR-COM-001`, `NFR-COM-002` | Responsive Razor pages and project CSS | NOT EXECUTED | PARTIAL | User decided a mobile-width check is not needed for this project (Lesson 5); two-browser check not recorded |
 | `AC-011` | Combined quality checks above | Partially observed | PARTIAL | |
-| `AC-012` | Release artifact and approved deployment | Local Release package created and hashed (see evidence context); CI workflow added but not yet run; live checks NOT EXECUTED | PARTIAL | CI run on a pull request; deployment in Lesson 10 |
+| `AC-012` | Release artifact and approved deployment | Local Release package created and hashed; CI run passed on pull request #1 for commit `928c734` (see evidence context); live checks NOT EXECUTED | PARTIAL | Deployment in Lesson 10 |
 | `AC-013` | Root `README.md` | Updated in Lesson 9 | IMPLEMENTED—UNVERIFIED | Needs a read-through by someone following it from scratch |
