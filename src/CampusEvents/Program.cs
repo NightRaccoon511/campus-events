@@ -1,6 +1,7 @@
 using CampusEvents.Data;
 using CampusEvents.Models;
 using CampusEvents.Security;
+using CampusEvents.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,6 +14,7 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 
 builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(connectionString));
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+builder.Services.AddScoped<RegistrationService>();
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
