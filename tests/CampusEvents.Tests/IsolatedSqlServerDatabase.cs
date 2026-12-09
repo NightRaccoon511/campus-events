@@ -35,7 +35,7 @@ public sealed class IsolatedSqlServerDatabase : IAsyncDisposable
 	public static async Task<IsolatedSqlServerDatabase> CreateAsync()
 	{
 		string raw = Environment.GetEnvironmentVariable("CEMS_TEST_SQLSERVER")
-			?? GetApplicationMasterConnection();
+			?? GetTestMasterConnection();
 		var master = new SqlConnectionStringBuilder(raw);
 		if (!string.Equals(master.InitialCatalog, "master", StringComparison.OrdinalIgnoreCase) ||
 			!string.IsNullOrEmpty(master.AttachDBFilename))
@@ -66,25 +66,19 @@ public sealed class IsolatedSqlServerDatabase : IAsyncDisposable
 		}
 	}
 
-	private static string GetApplicationMasterConnection()
+	private static string GetTestMasterConnection()
 	{
 		var configuration = new ConfigurationBuilder()
 			.AddUserSecrets<Program>(optional: true)
 			.Build();
 
-		var applicationConnection = configuration.GetConnectionString("DefaultConnection");
-		if (string.IsNullOrWhiteSpace(applicationConnection))
+		var testConnection = configuration["CEMS_TEST_SQLSERVER"];
+		if (string.IsNullOrWhiteSpace(testConnection))
 		{
 			return DefaultMasterConnection;
 		}
 
-		var master = new SqlConnectionStringBuilder(applicationConnection)
-		{
-			InitialCatalog = "master",
-			AttachDBFilename = string.Empty
-		};
-
-		return master.ConnectionString;
+		return testConnection;
 	}
 
 	public async ValueTask DisposeAsync()
