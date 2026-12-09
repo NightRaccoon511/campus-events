@@ -1,21 +1,45 @@
 # Campus Events Management System (CEMS)
 
-Course Project 1: a server-rendered ASP.NET Core MVC application with a SQL Server-backed public event catalog.
+Course Project 1: a server-rendered ASP.NET Core MVC application (.NET 10, EF Core 10, ASP.NET Core Identity) with a SQL Server-backed event catalog, Participant registrations, Organizer event management and Administrator tools.
 
 ## Prerequisites
 
-- .NET 10 SDK
-- SQL Server LocalDB on Windows, or an instructor-approved SQL Server Development instance
+- .NET 10 SDK (the projects target `net10.0`)
+- One SQL Server for Development:
+  - SQL Server Express, for example `localhost\SQLEXPRESS`, or
+  - SQL Server LocalDB on Windows, or
+  - an instructor-approved SQL Server Development instance
 
 ## Configure the Development database
 
-The project already has a User Secrets ID. From the solution folder, set the Development connection for your SQL Server instance:
+The project already has a User Secrets ID. From the solution folder, set the Development connection for your SQL Server instance.
+
+SQL Server Express:
+
+```cmd
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost\SQLEXPRESS;Database=CampusEventsDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True" --project src\CampusEvents
+```
+
+LocalDB:
 
 ```cmd
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=(localdb)\MSSQLLocalDB;Database=CampusEventsDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True" --project src\CampusEvents
 ```
 
 For another SQL Server instance, use the connection details supplied by your instructor. Keep connection strings and credentials out of committed configuration files.
+
+## Development accounts
+
+Lesson 4 adds ASP.NET Core Identity, registration and login, protected Participant access, development-only Organizer and Administrator role seeding, and HTTP authentication checks. Before running the app in Development, set each of these four User Secrets values to your two chosen emails and two different strong passwords:
+
+```cmd
+dotnet user-secrets set "SeedAccounts:Administrator:Email" "admin@campus.local" --project src\CampusEvents
+dotnet user-secrets set "SeedAccounts:Administrator:Password" "CHOOSE-A-UNIQUE-STRONG-PASSWORD" --project src\CampusEvents
+dotnet user-secrets set "SeedAccounts:Organizer:Email" "organizer@campus.local" --project src\CampusEvents
+dotnet user-secrets set "SeedAccounts:Organizer:Password" "CHOOSE-ANOTHER-UNIQUE-STRONG-PASSWORD" --project src\CampusEvents
+```
+
+Replace both password examples with different passwords meeting the configured policy. User Secrets stay outside the repository; do not commit or share them. Seeding runs only in the Development environment.
 
 ## Build, migrate, and run
 
@@ -30,7 +54,7 @@ The Development startup initializer inserts its sample organizer, categories, an
 
 ## Tests
 
-Tests create isolated, uniquely named SQL Server databases from the project's migrations. Set the optional CEMS_TEST_SQLSERVER user secret or environment variable to a SQL Server connection targeting master; the fixture never reads the Development database connection. Without this setting, it falls back to (localdb)\MSSQLLocalDB. Never point the test connection at a shared or production database.
+Tests create isolated, uniquely named SQL Server databases from the project's migrations. Set the optional `CEMS_TEST_SQLSERVER` user secret or environment variable to a SQL Server connection targeting `master`; the fixture never reads the Development database connection. Without this setting, it falls back to `(localdb)\MSSQLLocalDB`. Never point the test connection at a shared or production database.
 
 ```cmd
 dotnet test
@@ -42,15 +66,37 @@ When using SQL Server Express instead of LocalDB, configure a separate test conn
 dotnet user-secrets set "CEMS_TEST_SQLSERVER" "Server=.\SQLEXPRESS;Database=master;Trusted_Connection=True;TrustServerCertificate=True" --project src\CampusEvents
 ```
 
-Lesson 4 adds ASP.NET Core Identity, registration and login, protected Participant access, development-only Organizer and Administrator role seeding, and HTTP authentication checks. Before running the app in Development, set each of these four User Secrets values to your two chosen emails and two different strong passwords:
+Or set it only for the current PowerShell window and run the Release tests:
 
-```cmd
-dotnet user-secrets set "SeedAccounts:Administrator:Email" "admin@campus.local" --project src\CampusEvents
-dotnet user-secrets set "SeedAccounts:Administrator:Password" "CHOOSE-A-UNIQUE-STRONG-PASSWORD" --project src\CampusEvents
-dotnet user-secrets set "SeedAccounts:Organizer:Email" "organizer@campus.local" --project src\CampusEvents
-dotnet user-secrets set "SeedAccounts:Organizer:Password" "CHOOSE-ANOTHER-UNIQUE-STRONG-PASSWORD" --project src\CampusEvents
+```powershell
+$env:CEMS_TEST_SQLSERVER = 'Server=localhost\SQLEXPRESS;Database=master;Integrated Security=True;TrustServerCertificate=True'
+dotnet test -c Release
 ```
 
-Replace both password examples with different passwords meeting the configured policy. User Secrets stay outside the repository; do not commit or share them.
+## Lesson 9: operational behavior
 
-See [docs/traceability.md](docs/traceability.md) for requirement coverage and verification status.
+- **Account request limit.** Login and Register POSTs share the `account-post` limit: 5 requests per 60 seconds for each page and client address (lab values). Extra requests get HTTP 429 with a `Retry-After` header and the message "Too many attempts. Please try again later." The values can be changed with `AccountRateLimit:PermitLimit` and `AccountRateLimit:WindowSeconds`. Failed passwords still do not lock accounts; see [Production-Readiness.md](docs/Production-Readiness.md).
+- **Request logging.** HTTP logging records only the method, path, status code and duration. In Development these lines appear in the terminal running `dotnet run`. Request bodies, query strings, headers and cookies are not logged.
+- **Error page.** Outside Development, unexpected errors show a generic "Something went wrong" page with HTTP 500 and a reference number, without technical details.
+- **Security events.** Organizer role grants and removals and Administrator Event cancellations write a short log entry with user and target IDs, never emails or passwords.
+- **Event lifecycle consistency.** Publish, Cancel, Administrator Cancel and Participant registration Cancel lock the Event row inside a transaction before checking its state, so they see changes that a concurrent edit has committed.
+
+## Release package
+
+Continuous integration (`.github/workflows/cems-ci.yml`) builds, runs the SQL Server tests and creates a Release package for pull requests to `main` and for manual runs. To create the package locally:
+
+```powershell
+dotnet publish src\CampusEvents\CampusEvents.csproj -c Release -o artifacts\publish
+Compress-Archive -Path artifacts\publish\* -DestinationPath artifacts\CampusEvents-release.zip -Force
+Get-FileHash artifacts\CampusEvents-release.zip -Algorithm SHA256
+```
+
+Record the SHA-256 value with the source commit in [Operations-SOP.md](docs/Operations-SOP.md). The `artifacts` folder is not committed.
+
+## Documentation
+
+- [Project1-Traceability.md](docs/Project1-Traceability.md): consolidated requirement and acceptance status, with links to every lesson's record
+- [Production-Readiness.md](docs/Production-Readiness.md): configuration, privileges, data inventory, security events and operational controls
+- [Operations-SOP.md](docs/Operations-SOP.md): deployment procedure and release record
+- [Recovery-and-Incident-Response.md](docs/Recovery-and-Incident-Response.md): outage runbook, restore procedure and incident playbook
+- [traceability.md](docs/traceability.md): original Lessons 1–3 record

@@ -1,8 +1,10 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.RegularExpressions;
 using CampusEvents.Data;
 using CampusEvents.Models;
 using CampusEvents.Security;
+using CampusEvents.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -12,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
@@ -32,22 +35,45 @@ public class OrganizerEventHttpTests
 		return clock;
 	}
 
-	private static WebApplicationFactory<Program> CreateHost(IsolatedSqlServerDatabase database, FakeTimeProvider clock)
+	private static WebApplicationFactory<Program> CreateHost(IsolatedSqlServerDatabase database, FakeTimeProvider clock,
+		IDictionary<string, string?>? settings = null, ILoggerProvider? loggerProvider = null,
+		bool includeTestControllers = false)
 	{
 		return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
 		{
 			builder.UseEnvironment("Testing");
 			builder.UseSetting("ConnectionStrings:DefaultConnection", database.ConnectionString);
+			foreach (var setting in settings ?? new Dictionary<string, string?>())
+			{
+				builder.UseSetting(setting.Key, setting.Value);
+			}
+			if (loggerProvider is not null)
+			{
+				builder.ConfigureLogging(logging =>
+				{
+					logging.AddFilter("Microsoft.AspNetCore.HttpLogging.HttpLoggingMiddleware", LogLevel.Information);
+					logging.AddProvider(loggerProvider);
+				});
+			}
 
 			// Resolve the application content root for the integration-test host.
 			string solutionRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
 			builder.UseContentRoot(Path.Combine(solutionRoot, "src", "CampusEvents"));
-			builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-				{
-					["ConnectionStrings:DefaultConnection"] = database.ConnectionString
-				}));
+			var appSettings = new Dictionary<string, string?>
+			{
+				["ConnectionStrings:DefaultConnection"] = database.ConnectionString
+			};
+			foreach (var setting in settings ?? new Dictionary<string, string?>())
+			{
+				appSettings[setting.Key] = setting.Value;
+			}
+			builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(appSettings));
 			builder.ConfigureTestServices(services =>
 			{
+				if (includeTestControllers)
+				{
+					services.AddControllersWithViews().AddApplicationPart(typeof(TestOnlyFaultController).Assembly);
+				}
 				services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
 				services.RemoveAll<ApplicationDbContext>();
 				services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(database.ConnectionString));
@@ -1251,5 +1277,285 @@ public class OrganizerEventHttpTests
 		Assert.Equal("/AdminCategories", Location(deleted).AbsolutePath);
 		await using var final = database.CreateContext();
 		Assert.False(await final.Categories.AnyAsync(category => category.Id == unusedId));
+	}
+
+	// ---------- Lesson 9: hardening tests ----------
+
+	private sealed class CapturingLoggerProvider : ILoggerProvider
+	{
+		public ConcurrentQueue<(string Category, string Message)> Entries { get; } = new();
+
+		public ILogger CreateLogger(string categoryName) => new CapturingLogger(categoryName, Entries);
+
+		public void Dispose()
+		{
+		}
+
+		public IEnumerable<string> MessagesFor(string category) =>
+			Entries.Where(entry => entry.Category == category).Select(entry => entry.Message).ToList();
+
+		private sealed class CapturingLogger : ILogger
+		{
+			private readonly string _category;
+			private readonly ConcurrentQueue<(string Category, string Message)> _entries;
+
+			public CapturingLogger(string category, ConcurrentQueue<(string Category, string Message)> entries)
+			{
+				_category = category;
+				_entries = entries;
+			}
+
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+			public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+				Func<TState, Exception?, string> formatter)
+			{
+				_entries.Enqueue((_category, formatter(state, exception)));
+			}
+		}
+	}
+
+	private const string HttpLoggingCategory = "Microsoft.AspNetCore.HttpLogging.HttpLoggingMiddleware";
+
+	private static async Task<HttpResponseMessage> RegisterAccountAsync(HttpClient browser, string email)
+	{
+		var token = await FormTokenAsync(browser, "/Account/Register");
+		return await SendFormAsync(browser, "/Account/Register", new Dictionary<string, string>
+		{
+			["DisplayName"] = "Rate Limit Student",
+			["Email"] = email,
+			["Password"] = Password,
+			["ConfirmPassword"] = Password,
+			["__RequestVerificationToken"] = token
+		});
+	}
+
+	private static async Task<HttpResponseMessage> LoginAttemptAsync(HttpClient browser, string email, string password)
+	{
+		var token = await FormTokenAsync(browser, "/Account/Login");
+		return await SendFormAsync(browser, "/Account/Login", new Dictionary<string, string>
+		{
+			["Email"] = email,
+			["Password"] = password,
+			["ReturnUrl"] = "",
+			["__RequestVerificationToken"] = token
+		});
+	}
+
+	[Fact]
+	public async Task AccountPosts_ExceedingBudget_Return429_AndRecoverAfterWindow()
+	{
+		await using var database = await IsolatedSqlServerDatabase.CreateAsync();
+		var settings = new Dictionary<string, string?>
+		{
+			["AccountRateLimit:PermitLimit"] = "2",
+			["AccountRateLimit:WindowSeconds"] = "2"
+		};
+		using var host = CreateHost(database, FixedClock(), settings);
+		using var browser = Browser(host);
+
+		// Two permitted account-creation POSTs use the Register budget.
+		Assert.Equal(HttpStatusCode.Redirect, (await RegisterAccountAsync(browser, "limit1@example.test")).StatusCode);
+		Assert.Equal(HttpStatusCode.Redirect, (await RegisterAccountAsync(browser, "limit2@example.test")).StatusCode);
+
+		// The third is refused with 429, retry guidance, and no user row.
+		var refused = await RegisterAccountAsync(browser, "limit3@example.test");
+		Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+		Assert.Contains("Too many attempts", await refused.Content.ReadAsStringAsync());
+		Assert.True(refused.Headers.Contains("Retry-After"));
+		await using (var check = database.CreateContext())
+		{
+			Assert.False(await check.Users.AnyAsync(user => user.Email == "limit3@example.test"));
+		}
+
+		// Login has its own budget: the exhausted Register budget does not block it.
+		var login = await LoginAttemptAsync(browser, "limit1@example.test", "WrongPassword9");
+		Assert.NotEqual(HttpStatusCode.TooManyRequests, login.StatusCode);
+
+		// After the short test window replenishes, account creation works again.
+		await Task.Delay(TimeSpan.FromSeconds(3));
+		Assert.Equal(HttpStatusCode.Redirect, (await RegisterAccountAsync(browser, "limit3@example.test")).StatusCode);
+		await using var verify = database.CreateContext();
+		Assert.True(await verify.Users.AnyAsync(user => user.Email == "limit3@example.test"));
+	}
+
+	[Fact]
+	public async Task UnexpectedFault_ReturnsGeneric500WithoutTechnicalDetails()
+	{
+		await using var database = await IsolatedSqlServerDatabase.CreateAsync();
+		using var host = CreateHost(database, FixedClock(), includeTestControllers: true);
+		using var browser = Browser(host);
+
+		var fault = await browser.GetAsync("/__test-only/fault");
+		Assert.Equal(HttpStatusCode.InternalServerError, fault.StatusCode);
+		var html = await fault.Content.ReadAsStringAsync();
+		Assert.Contains("Something went wrong", html);
+		Assert.Contains("Return to Events", html);
+		Assert.DoesNotContain(TestOnlyFaultController.SecretDetail, html);
+		Assert.DoesNotContain("InvalidOperationException", html);
+		Assert.DoesNotContain("at CampusEvents", html);
+
+		var direct = await browser.GetAsync("/Home/Error");
+		Assert.Equal(HttpStatusCode.InternalServerError, direct.StatusCode);
+	}
+
+	[Fact]
+	public async Task HttpLogging_RecordsStatusMetadata_WithoutSensitiveValues()
+	{
+		await using var database = await IsolatedSqlServerDatabase.CreateAsync();
+		var logs = new CapturingLoggerProvider();
+		var settings = new Dictionary<string, string?> { ["AccountRateLimit:PermitLimit"] = "1" };
+		using var host = CreateHost(database, FixedClock(), settings, logs, includeTestControllers: true);
+		using var browser = Browser(host);
+		const string secretPassword = "FictionalPassword-Zx9!";
+		const string secretQuery = "SecretQueryValue42";
+
+		Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync($"/Events?search={secretQuery}")).StatusCode);
+		Assert.Equal(HttpStatusCode.InternalServerError, (await browser.GetAsync("/__test-only/fault")).StatusCode);
+		var token = await FormTokenAsync(browser, "/Account/Login");
+		await LoginAttemptAsync(browser, "nobody@example.test", secretPassword);
+		var limited = await LoginAttemptAsync(browser, "nobody@example.test", secretPassword);
+		Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+
+		var entries = logs.MessagesFor(HttpLoggingCategory).ToList();
+		Assert.NotEmpty(entries);
+		Assert.Contains(entries, entry => entry.Contains("/Events") && entry.Contains("200"));
+		Assert.Contains(entries, entry => entry.Contains("/__test-only/fault") && entry.Contains("500"));
+		Assert.Contains(entries, entry => entry.Contains("/Account/Login") && entry.Contains("429"));
+		Assert.All(entries, entry =>
+		{
+			Assert.DoesNotContain(secretPassword, entry);
+			Assert.DoesNotContain(secretQuery, entry);
+			Assert.DoesNotContain(token, entry);
+			Assert.DoesNotContain(".AspNetCore.", entry);
+		});
+	}
+
+	[Fact]
+	public async Task OrganizerGrant_WritesBoundedSecurityEvent()
+	{
+		await using var database = await IsolatedSqlServerDatabase.CreateAsync();
+		var logs = new CapturingLoggerProvider();
+		using var host = CreateHost(database, FixedClock(), loggerProvider: logs);
+		await AccountsAsync(host);
+		await GrantAdministratorAsync(host, OwnerEmail);
+		string participantId;
+		string adminId;
+		using (var scope = host.Services.CreateScope())
+		{
+			var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+			participantId = (await users.FindByEmailAsync(ParticipantEmail))!.Id;
+			adminId = (await users.FindByEmailAsync(OwnerEmail))!.Id;
+		}
+
+		using var admin = Browser(host);
+		await SignInAsync(admin, OwnerEmail);
+		var token = await FormTokenAsync(admin, "/AdminUsers");
+		var fields = new Dictionary<string, string> { ["__RequestVerificationToken"] = token };
+		Assert.Equal("/AdminUsers", Location(await SendFormAsync(admin, $"/AdminUsers/GrantOrganizer/{participantId}", fields)).AbsolutePath);
+
+		var events = logs.MessagesFor("CampusEvents.Controllers.AdminUsersController").ToList();
+		var grant = Assert.Single(events, entry => entry.Contains("OrganizerGrant"));
+		Assert.Contains("Succeeded", grant);
+		Assert.Contains(participantId, grant);
+		Assert.Contains(adminId, grant);
+		Assert.DoesNotContain(ParticipantEmail, grant);
+		Assert.DoesNotContain(Password, grant);
+	}
+
+	// A competing writer holds the shared Event-row lock and moves the start into the past.
+	// The lifecycle request must wait for that lock, then refuse based on the committed state.
+	[Theory]
+	[InlineData("publish")]
+	[InlineData("cancel")]
+	[InlineData("admin-cancel")]
+	[InlineData("registration-cancel")]
+	public async Task LifecycleWriters_WaitForEventLock_AndUseCommittedState(string kind)
+	{
+		await using var database = await IsolatedSqlServerDatabase.CreateAsync();
+		var clock = FixedClock();
+		using var host = CreateHost(database, clock);
+		var (ownerId, otherId) = await AccountsAsync(host);
+		var category = await CategoryAsync(database);
+
+		var eventOwner = kind == "admin-cancel" ? otherId : ownerId;
+		var status = kind == "publish" ? EventStatus.Draft : EventStatus.Published;
+		var eventId = await EventAsync(database, category, eventOwner, "Locked Lifecycle Event", status);
+		int registrationId = 0;
+		if (kind == "registration-cancel")
+		{
+			await using var setup = database.CreateContext();
+			var participantId = await setup.Users.Where(u => u.Email == ParticipantEmail).Select(u => u.Id).SingleAsync();
+			var registration = new Registration
+			{
+				UserId = participantId, EventId = eventId, CreatedAt = clock.GetLocalNow().DateTime
+			};
+			setup.Registrations.Add(registration);
+			await setup.SaveChangesAsync();
+			registrationId = registration.Id;
+		}
+		if (kind == "admin-cancel") await GrantAdministratorAsync(host, OwnerEmail);
+
+		using var browser = Browser(host);
+		await SignInAsync(browser, kind == "registration-cancel" ? ParticipantEmail : OwnerEmail);
+		var (path, tokenPage, expectedRedirect) = kind switch
+		{
+			"publish" => ($"/Events/Publish/{eventId}", "/Events/Create", "/Events/Manage"),
+			"cancel" => ($"/Events/Cancel/{eventId}", "/Events/Create", "/Events/Manage"),
+			"admin-cancel" => ($"/Admin/CancelEvent/{eventId}", "/Admin/Events", "/Admin/Events"),
+			_ => ($"/Registrations/Cancel/{registrationId}", "/Registrations/Mine", "/Registrations/Mine")
+		};
+		// Obtain the token before the lock is held.
+		var fields = new Dictionary<string, string> { ["__RequestVerificationToken"] = await FormTokenAsync(browser, tokenPage) };
+
+		await using var holder = database.CreateContext();
+		await using var transaction = await holder.Database.BeginTransactionAsync();
+		var holderSession = await holder.Database
+			.SqlQueryRaw<short>("SELECT CAST(@@SPID AS smallint) AS [Value]").SingleAsync();
+		var locked = await EventWriteLock.LoadAsync(holder, eventId);
+		Assert.NotNull(locked);
+
+		var request = SendFormAsync(browser, path, fields);
+
+		// Observe the block through SQL Server, not by guessing elapsed time.
+		await using var observer = database.CreateContext();
+		var blocked = false;
+		var deadline = DateTime.UtcNow.AddSeconds(30);
+		while (DateTime.UtcNow < deadline && !request.IsCompleted)
+		{
+			var waiting = await observer.Database.SqlQuery<int>(
+				$"SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests WHERE blocking_session_id = {holderSession}")
+				.SingleAsync();
+			if (waiting > 0)
+			{
+				blocked = true;
+				break;
+			}
+			await Task.Delay(50);
+		}
+		Assert.True(blocked, "The lifecycle request was expected to wait for the held Event lock.");
+		Assert.False(request.IsCompleted);
+
+		// The competing writer commits a start time in the past, then releases the lock.
+		var past = clock.GetLocalNow().DateTime.AddMinutes(-1);
+		locked!.StartDateTime = past;
+		locked.EndDateTime = past.AddHours(2);
+		await holder.SaveChangesAsync();
+		await transaction.CommitAsync();
+
+		var response = await request.WaitAsync(TimeSpan.FromSeconds(30));
+		Assert.Equal(expectedRedirect, Location(response).AbsolutePath);
+
+		var saved = await ReadEventAsync(database, eventId);
+		Assert.Equal(status, saved.Status);
+		Assert.Equal(eventOwner, saved.OrganizerId);
+		Assert.Equal(past, saved.StartDateTime);
+		if (kind == "registration-cancel")
+		{
+			await using var check = database.CreateContext();
+			Assert.True(await check.Registrations.AnyAsync(r => r.Id == registrationId));
+		}
 	}
 }

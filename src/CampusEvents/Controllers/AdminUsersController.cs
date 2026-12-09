@@ -12,10 +12,20 @@ namespace CampusEvents.Controllers;
 public class AdminUsersController : Controller
 {
 	private readonly UserManager<ApplicationUser> _userManager;
+	private readonly ILogger<AdminUsersController> _logger;
 
-	public AdminUsersController(UserManager<ApplicationUser> userManager)
+	public AdminUsersController(UserManager<ApplicationUser> userManager, ILogger<AdminUsersController> logger)
 	{
 		_userManager = userManager;
+		_logger = logger;
+	}
+
+	// Bounded security event: action, server-resolved actor, target id, outcome, trace. No names or emails.
+	private void LogSecurityAction(string action, string targetId, string outcome)
+	{
+		_logger.LogInformation(
+			"Security action {Action} by {ActorId} on User/{TargetId}: {Outcome}; trace {TraceId}",
+			action, _userManager.GetUserId(User), targetId, outcome, HttpContext.TraceIdentifier);
 	}
 
 	[HttpGet]
@@ -63,6 +73,7 @@ public class AdminUsersController : Controller
 			return RedirectToAction(nameof(Index));
 		}
 
+		LogSecurityAction("OrganizerGrant", user.Id, "Succeeded");
 		TempData["StatusMessage"] = $"Organizer access was granted to {user.DisplayName}.";
 
 		return RedirectToAction(nameof(Index));
@@ -95,6 +106,7 @@ public class AdminUsersController : Controller
 			return RedirectToAction(nameof(Index));
 		}
 
+		LogSecurityAction("OrganizerRemove", user.Id, "Succeeded");
 		TempData["StatusMessage"] = $"Organizer access was removed from {user.DisplayName}.";
 
 		return RedirectToAction(nameof(Index));
