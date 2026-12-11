@@ -2,6 +2,22 @@
 
 Course Project 1: a server-rendered ASP.NET Core MVC application (.NET 10, EF Core 10, ASP.NET Core Identity) with a SQL Server-backed event catalog, Participant registrations, Organizer event management and Administrator tools.
 
+**Live deployment:** https://cems-ecotto.redcoast-4cef2f34.francecentral.azurecontainerapps.io
+
+**Requirements Traceability Matrix:** [RTM.md](RTM.md)
+
+## Clone, build and test
+
+```cmd
+git clone https://github.com/NightRaccoon511/campus-events.git
+cd campus-events
+dotnet restore
+dotnet build
+dotnet test
+```
+
+`dotnet test` creates temporary, uniquely named SQL Server databases from the migrations and deletes them afterwards. By default it uses SQL Server LocalDB (`(localdb)\MSSQLLocalDB`); to use another SQL Server, set `CEMS_TEST_SQLSERVER` to a connection string that targets `master` (see [Tests](#tests)).
+
 ## Prerequisites
 
 - .NET 10 SDK (the projects target `net10.0`)
@@ -93,12 +109,29 @@ Get-FileHash artifacts\CampusEvents-release.zip -Algorithm SHA256
 
 Record the SHA-256 value with the source commit in [Operations-SOP.md](docs/Operations-SOP.md). The `artifacts` folder is not committed.
 
+## CI / CD (GitHub Actions)
+
+| Workflow | File | Runs when | What it does |
+| --- | --- | --- | --- |
+| CEMS CI | `.github/workflows/cems-ci.yml` | Pull request to `main`, or **Actions → CEMS CI → Run workflow** | Restore, Release build, all SQL Server (LocalDB) tests, vulnerable-package listing, Release ZIP + SHA-256 |
+| CEMS CD | `.github/workflows/cems-cd.yml` | Push to `main`, or **Actions → CEMS CD → Run workflow** | Runs CEMS CI first; if it passes, publishes the container image to `ghcr.io`, deploys that exact image to Azure Container Apps (OpenID Connect login, no stored Azure password) and smoke-tests `/Events` on the live URL |
+
+The CD job needs these GitHub repository secrets (identifiers only, no passwords): `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`. They belong to a user-assigned managed identity with a federated credential for this repository's `main` branch and the Contributor role on the Container App only.
+
+## Deploy (first-time setup)
+
+1. Provision the Azure SQL free database and the Azure Container App as described in [docs/Operations-SOP.md](docs/Operations-SOP.md).
+2. Apply the migrations to the Azure SQL database with the server administrator (`dotnet ef database update`, connection supplied through a temporary environment variable).
+3. Create the limited runtime SQL user and store the runtime connection string as the Container App secret `db-connection`, referenced by `ConnectionStrings__DefaultConnection`.
+4. Create the first Administrator once with the temporary `AdminBootstrap__Email` / `AdminBootstrap__Password` settings, then remove them.
+5. Merge to `main`: **CEMS CD** tests, publishes and deploys automatically.
+
 ## Lesson 10: live deployment
 
 The application runs on Azure Container Apps (France Central) with an Azure SQL free database:
 https://cems-ecotto.redcoast-4cef2f34.francecentral.azurecontainerapps.io
 
-- `.github/workflows/cems-container.yml` runs the CI quality gate and, if it passes, publishes the container image `ghcr.io/nightraccoon511/campus-events`.
+- `.github/workflows/cems-cd.yml` runs the CI quality gate and, if it passes, publishes the container image `ghcr.io/nightraccoon511/campus-events` and deploys it to the Container App.
 - The hosted app reads `ConnectionStrings__DefaultConnection` from a Container Apps secret and connects with a limited SQL user.
 - The first hosted Administrator is created once by `ProductionAdminBootstrap` from temporary `AdminBootstrap__Email` / `AdminBootstrap__Password` settings, which are removed afterwards.
 - Azure App Service was not available in the Azure for Students subscription (quota 0). The full procedure and its reasons are in [Operations-SOP.md](docs/Operations-SOP.md) and [Production-Readiness.md](docs/Production-Readiness.md).

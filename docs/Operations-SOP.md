@@ -65,7 +65,9 @@ Deployment path executed: **manual provisioning in the Azure portal + GitHub-bui
 8. First Administrator: add secrets `admin-email` / `admin-password`, reference them from `AdminBootstrap__Email` / `AdminBootstrap__Password`, start a new revision, sign in, then remove both variables and both secrets and save a new revision.
 9. Smoke test: `GET /Events` returns the catalog page; Administrator sign-in works.
 
-**Releasing a new version:** push to `lesson-10` or `main`, wait for `CEMS Container Image` to pass, then in Containers → Edit and deploy, save a new revision (the `latest` tag is pulled again). For a traceable release, set the image tag to the commit SHA instead of `latest`.
+**Releasing a new version (automated, from 2026-12-11):** merge to `main`. The `CEMS CD` workflow (`.github/workflows/cems-cd.yml`) runs CI, publishes the image tagged with the commit SHA and deploys it with `az containerapp update` after an OpenID Connect login, then smoke-tests `/Events`. It replaced `cems-container.yml`.
+
+**Releasing a new version (manual, original procedure):** push to `lesson-10` or `main`, wait for `CEMS Container Image` to pass, then in Containers → Edit and deploy, save a new revision (the `latest` tag is pulled again). For a traceable release, set the image tag to the commit SHA instead of `latest`.
 
 ### Lesson 10 release record
 
