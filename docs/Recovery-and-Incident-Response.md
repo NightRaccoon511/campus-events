@@ -60,3 +60,13 @@ Scenario: an Administrator account unexpectedly grants itself Organizer membersh
 | Review | Record causes and changes (for example, preventing self-grants) | All owners |
 
 Notification recipients, deadlines and retention follow institutional policy; they are not decided in this document.
+
+## Lesson 10 host specifics (Azure, 2026-12-10)
+
+- **App not starting ("Container crashing")**: open Container App `cems-ecotto` → Revisions and replicas → Show Logs (real-time; logs are not retained). A missing or wrong `db-connection` secret makes startup fail.
+- **Database unavailable**: the free serverless database auto-pauses when idle and resumes on the next connection (the first request can take up to a minute). If the monthly free amount is used up it stays paused **until the next month**; do not enable paid overage without approval.
+- **New image does not appear**: save a new revision in Containers → Edit and deploy; check that `CEMS Container Image` passed for the intended commit.
+- **Rollback**: set the image tag to the previous commit SHA and save a new revision. This does not undo migrations.
+- **Users signed out after a restart**: expected while the Data Protection key ring is not persisted.
+- **Backups**: Azure SQL automatic point-in-time backups (locally redundant). Restore rehearsal: NOT EXECUTED.
+- **Teardown after grading**: deleting `rg-cems-ecotto` removes the app, the environment, the SQL server and the database permanently. Do it only after grading, and also delete the container package if no longer needed.

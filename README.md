@@ -93,6 +93,16 @@ Get-FileHash artifacts\CampusEvents-release.zip -Algorithm SHA256
 
 Record the SHA-256 value with the source commit in [Operations-SOP.md](docs/Operations-SOP.md). The `artifacts` folder is not committed.
 
+## Lesson 10: live deployment
+
+The application runs on Azure Container Apps (France Central) with an Azure SQL free database:
+https://cems-ecotto.redcoast-4cef2f34.francecentral.azurecontainerapps.io
+
+- `.github/workflows/cems-container.yml` runs the CI quality gate and, if it passes, publishes the container image `ghcr.io/nightraccoon511/campus-events`.
+- The hosted app reads `ConnectionStrings__DefaultConnection` from a Container Apps secret and connects with a limited SQL user.
+- The first hosted Administrator is created once by `ProductionAdminBootstrap` from temporary `AdminBootstrap__Email` / `AdminBootstrap__Password` settings, which are removed afterwards.
+- Azure App Service was not available in the Azure for Students subscription (quota 0). The full procedure and its reasons are in [Operations-SOP.md](docs/Operations-SOP.md) and [Production-Readiness.md](docs/Production-Readiness.md).
+
 ## Documentation
 
 - [Project1-Traceability.md](docs/Project1-Traceability.md): consolidated requirement and acceptance status, with links to every lesson's record

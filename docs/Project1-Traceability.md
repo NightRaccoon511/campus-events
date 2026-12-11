@@ -68,5 +68,31 @@ Interleaving scope: only the "competing Edit holds the lock first" order was for
 | `NFR-REL-002`, `NFR-REL-003` | Validation before mutation; transactional capacity | Lessons 5–7 rejected-write tests; Lesson 9 lock tests | VERIFIED FOR LESSON SLICE | |
 | `NFR-COM-001`, `NFR-COM-002` | Responsive Razor pages and project CSS | NOT EXECUTED | PARTIAL | User decided a mobile-width check is not needed for this project (Lesson 5); two-browser check not recorded |
 | `AC-011` | Combined quality checks above | Partially observed | PARTIAL | |
-| `AC-012` | Release artifact and approved deployment | Local Release package created and hashed; CI run passed on pull request #1 for commit `928c734` (see evidence context); live checks NOT EXECUTED | PARTIAL | Deployment in Lesson 10 |
-| `AC-013` | Root `README.md` | Updated in Lesson 9 | IMPLEMENTED—UNVERIFIED | Needs a read-through by someone following it from scratch |
+| `AC-012` | Release artifact and approved deployment | Lesson 10: deployed to Azure Container Apps (France Central) with Azure SQL free database; image from commit `89c8a17` built after the CI job passed; `/Events` loaded and Administrator sign-in worked on https://cems-ecotto.redcoast-4cef2f34.francecentral.azurecontainerapps.io. Remaining live checks in the Lesson 10 table | PARTIAL | App Service (the lesson's host) unavailable: quota 0; see Production-Readiness. VERIFIED only after the full live checklist is observed |
+| `AC-013` | Root `README.md`, `docs/Operations-SOP.md` | Updated in Lessons 9 and 10 (deployment procedure as executed) | IMPLEMENTED—UNVERIFIED | Needs a read-through by someone following it from scratch |
+
+## Lesson 10 evidence (2026-12-10)
+
+| Date | Environment | Procedure | Observed outcome | Commit |
+| --- | --- | --- | --- | --- |
+| 2026-12-10 | Windows, SQL Server Express | `dotnet build`; `dotnet test -c Release` | Build succeeded; 98 total, 98 passed (95 inherited + 3 `ProductionAdminBootstrapTests`) | `lesson-10` before commit |
+| 2026-12-10 | Azure SQL `cemsdb` (France Central, free offer) | `dotnet ef database update` with the server administrator | Ended with `Done.`; all migrations applied | `lesson-10` |
+| 2026-12-10 | GitHub Actions | `CEMS Container Image` #1 (CI job + image job) | Passed in 9 m 2 s; image pushed to `ghcr.io/nightraccoon511/campus-events` | `89c8a17` |
+| 2026-12-10 | Azure Container Apps `cems-ecotto` | GET `/Events` | Page "Events - CampusEvents", heading "Upcoming Campus Events", empty-state message (new database) | `89c8a17` |
+| 2026-12-10 | Same | Sign in as the bootstrapped Administrator | Succeeded (second revision start; see Production-Readiness) | `89c8a17` |
+| 2026-12-10 | Same | Bootstrap secrets removed, new revision | `/Events` still loads | `89c8a17` |
+
+Deployment paths executed: manual portal provisioning + GitHub-built container image. Not executed: App Service manual ZIP deploy, App Service OIDC deploy workflow, Bicep automated path, AI agent-assisted path.
+
+### Live acceptance checklist (deployed URL)
+
+| Scenario | Expected result | Observed evidence |
+| --- | --- | --- |
+| Public catalog and Details | HTTPS; eligible Events; preserved filters and paging | 2026-12-10, reported by the student: catalog over HTTPS shows the newly published Event. Filters and 10/25/50 paging with many Events: not recorded |
+| Participant registration and cancellation | Correct eligibility, capacity and persistence | 2026-12-10, reported by the student: new Participant account registered for the Event and it appears in My Registrations. Cancellation and full-Event refusal: not recorded |
+| Organizer management and foreign ownership | Authorized mutations; foreign access refused | 2026-12-10, reported by the student: Organizer created, published and edited an Event. Foreign-owner refusal: not recorded |
+| Administrator and dual-role workflows | Approved distinct role contracts | 2026-12-10, reported by the student: Administrator created Categories and granted the Organizer role to a registered account. Dual-role roster exception: not recorded |
+| Rejected mutation | No unauthorized or partial write | Pending |
+| Normal redeploy/restart | Persisted records remain; session policy observed | Records created after the last revision; persistence across a later revision: not recorded |
+| Runtime SQL authority | Required DML works; schema authority absent | Runtime user holds only `db_datareader` / `db_datawriter`; reads and writes (accounts, Categories, Event, Registration) work through the app. Absence of schema rights: by role definition, not separately tested |
+| Recovery rehearsal | Approved isolated restore or documented blocker | NOT EXECUTED |
