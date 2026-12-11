@@ -115,6 +115,13 @@ if (app.Environment.IsDevelopment())
 	await DbInitializer.SeedAsync(context, services.GetRequiredService<TimeProvider>());
 	await IdentitySeedData.SeedAsync(services, builder.Configuration);
 }
+else
+{
+	// Lesson 10: one-time first Administrator on a hosted environment; does nothing unless both
+	// AdminBootstrap settings are present in protected host configuration.
+	var bootstrapLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("CampusEvents.AdminBootstrap");
+	await ProductionAdminBootstrap.RunAsync(app.Services, app.Configuration, bootstrapLogger);
+}
 
 app.Run();
 

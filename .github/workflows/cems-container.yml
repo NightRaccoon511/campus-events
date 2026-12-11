@@ -1,0 +1,59 @@
+# CEMS Lesson 10: tested container image for Azure Container Apps.
+# Azure App Service could not be used: the Azure for Students subscription has an App Service
+# quota of 0 (F1 and B1) in every allowed region, and the automatic quota requests were refused.
+# This workflow runs the same CI quality gate first and publishes an image only if it passes.
+name: CEMS Container Image
+
+on:
+  push:
+    branches: [ lesson-10, main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cems-container-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/cems-ci.yml
+    permissions:
+      contents: read
+
+  image:
+    name: Build and push tested image
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish container image (tags = commit SHA and latest)
+        shell: bash
+        run: |
+          set -euo pipefail
+          repository="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          dotnet publish src/CampusEvents/CampusEvents.csproj -c Release -t:PublishContainer \
+            -p:ContainerRegistry=ghcr.io \
+            -p:ContainerRepository="${repository}" \
+            -p ContainerImageTags='"'"${GITHUB_SHA};latest"'"'
+          echo "Image: ghcr.io/${repository}:${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Source commit: ${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
